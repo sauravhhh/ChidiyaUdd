@@ -174,16 +174,77 @@ function pickCount(n){
 function toggleVoice(){
   voiceOn = !voiceOn;
   document.getElementById("voiceToggle").classList.toggle("on", voiceOn);
+  if(!voiceOn){ try{ speechSynthesis.cancel(); }catch(e){} }
 }
-function speak(text){
+/* --- Voice: natural Hindi callouts --- */
+/* Devanagari spellings so Hindi voices pronounce every word correctly.
+   On-screen text stays Roman, exactly as before. */
+var SAY = {
+"Chidiya":"चिड़िया","Tota":"तोता","Kabutar":"कबूतर","Kauwa":"कौआ","Ullu":"उल्लू",
+"Titli":"तितली","Aeroplane":"हवाई जहाज़","Helicopter":"हेलीकॉप्टर","Patang":"पतंग","Machhar":"मच्छर",
+"Makkhi":"मक्खी","Chamgadad":"चमगादड़","Mor":"मोर","Superman":"सुपरमैन","Iron Man":"आयरन मैन",
+"Haathi":"हाथी","Kutta":"कुत्ता","Billi":"बिल्ली","Bandar":"बंदर","Sher":"शेर",
+"Gaay":"गाय","Machhli":"मछली","Saamp":"साँप","Chooha":"चूहा","Cycle":"साइकिल",
+"Car":"कार","Train":"ट्रेन","Kursi":"कुर्सी","Kitab":"किताब","Ped":"पेड़",
+"Pahad":"पहाड़","Batman":"बैटमैन","Ghar":"घर","Baarish":"बारिश","Suraj":"सूरज",
+"Binod":"बिनोद","Uthana mat!":"उठाना मत",
+"3":"तीन","2":"दो","1":"एक"
+};
+var bestVoice = null, liveUtterances = [];
+function pickVoice(){
+  try{
+    var voices = speechSynthesis.getVoices() || [];
+    if(!voices.length) return null;
+    /* Prefer natural Hindi voices, then Indian English, then any Hindi. */
+    var prefs = [
+      /google.*(hindi|हिन्दी|हिंदी)/i, /microsoft.*(neerja|heera|swara)/i,
+      /neerja|heera|swara/i, /hindi|हिन्दी|हिंदी/i
+    ];
+    var hindi = voices.filter(function(v){ return /^hi([-_]|$)/i.test(v.lang); });
+    for(var i=0;i<prefs.length;i++){
+      var hit = hindi.filter(function(v){ return prefs[i].test(v.name); })[0];
+      if(hit) return hit;
+    }
+    if(hindi.length) return hindi[0];
+    var indian = voices.filter(function(v){ return /^en[-_]IN$/i.test(v.lang); });
+    var named = indian.filter(function(v){ return /neerja|raveena|heera|google/i.test(v.name); })[0];
+    return named || indian[0] || null;
+  }catch(e){ return null; }
+}
+function warmVoices(){
+  if(!("speechSynthesis" in window)) return;
+  bestVoice = pickVoice() || bestVoice;
+}
+if("speechSynthesis" in window){
+  warmVoices();
+  speechSynthesis.onvoiceschanged = warmVoices;
+}
+function speak(text, opts){
   if(!voiceOn) return;
   try{
     if(!("speechSynthesis" in window)) return;
-    speechSynthesis.cancel();
+    opts = opts || {};
+    speechSynthesis.cancel();          /* never lag behind the game */
+    if(speechSynthesis.paused) speechSynthesis.resume(); /* Chrome/Android quirk */
+    if(!bestVoice) warmVoices();
     var u = new SpeechSynthesisUtterance(text);
-    u.lang = "en-IN"; u.rate = 0.95; u.pitch = 1;
+    if(bestVoice){ u.voice = bestVoice; u.lang = bestVoice.lang; }
+    else u.lang = "hi-IN";
+    u.rate = opts.rate || 0.92;        /* clear, not rushed, not robotic */
+    u.pitch = opts.pitch || 1.05;      /* bright game-host tone */
+    u.volume = 1;
+    liveUtterances.push(u);            /* stop Chrome GC killing speech */
+    u.onend = u.onerror = function(){
+      var i = liveUtterances.indexOf(u);
+      if(i>-1) liveUtterances.splice(i,1);
+    };
     speechSynthesis.speak(u);
   }catch(e){}
+}
+function speakCallout(word, flies){
+  var say = SAY[word] || word;
+  /* Short pause before "उड़!" builds the classic suspense. */
+  speak(flies ? say + ", उड़!" : say + "!", flies ? {rate:0.95, pitch:1.12} : {rate:0.9, pitch:0.98});
 }
 
 function startGame(){
@@ -257,7 +318,7 @@ function startCountdown(){
       if(phase!=="countdown") return;
       setWord(s, false);
       setHint("");
-      speak(s);
+      speak(SAY[s] || s, {rate:1.05, pitch:1.1});
     }, i*700);
   });
   later(function(){ if(phase==="countdown") nextRound(); }, steps.length*700);
@@ -278,7 +339,7 @@ function nextRound(){
   setWord(current.word, current.word.length>8);
   setHint(current.flies ? "It flies — LIFT!" : "It does NOT fly — hold still!");
   setResult("");
-  speak(current.word + (current.flies ? " udd!" : ""));
+  speakCallout(current.word, current.flies);
   var start = Date.now();
   setBar(100);
   barTimer = setInterval(function(){
@@ -319,8 +380,8 @@ function endGame(winner){
   document.getElementById("winTitle").textContent = "Winner!";
   document.getElementById("winWho").textContent = "Player " + winner.n;
   document.getElementById("winFun").textContent = WIN_LINES[Math.floor(Math.random()*WIN_LINES.length)];
-  speak("Player " + winner.n + " wins!");
   showView("win");
+  speak("खिलाड़ी " + winner.n + " जीत गया!", {rate:0.95, pitch:1.15});
 }
 function endDraw(){
   phase = "over";
@@ -328,6 +389,7 @@ function endDraw(){
   document.getElementById("winWho").textContent = "No winner";
   document.getElementById("winFun").textContent = "Koi nahi jeeta. Phir se khelo!";
   showView("win");
+  speak("सब आउट! कोई नहीं जीता!", {rate:0.95, pitch:1.05});
 }
 /* keyboard: hold 1-5 as fingers (desktop) */
 document.addEventListener("keydown", function(e){
