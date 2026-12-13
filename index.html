@@ -165,7 +165,7 @@ function showView(name){
   document.getElementById("view-"+name).classList.add("on");
   if(name==="home"){ phase = "idle"; }
 }
-function clearTimers(){ timers.forEach(clearTimeout); timers = []; if(barTimer){ clearInterval(barTimer); barTimer = null; } try{ speechSynthesis.cancel(); }catch(e){} }
+function clearTimers(){ timers.forEach(clearTimeout); timers = []; if(barTimer){ clearInterval(barTimer); barTimer = null; } try{ speechSynthesis.cancel(); }catch(e){} stopVoice(); }
 function later(fn, ms){ timers.push(setTimeout(fn, ms)); }
 function pickCount(n){
   playerCount = n;
@@ -173,7 +173,40 @@ function pickCount(n){
 }
 function toggleVoice(){
   voiceOn = !voiceOn;
+  if(!voiceOn) stopVoice();
   document.getElementById("voiceToggle").classList.toggle("on", voiceOn);
+}
+
+/* Pre-generated natural Hindi female voice (neural TTS), same tone for every callout */
+var VOICE_DIR = "sounds/voice/";
+var voiceAudio = {};
+var currentVoice = null;
+function slugify(w){ return w.toLowerCase().replace(/[^a-z]+/g,"-").replace(/^-|-$/g,""); }
+function preloadVoice(){
+  var names = CALLOUTS.map(function(c){ return slugify(c[0]); })
+    .concat(["count-3","count-2","count-1","winner-1","winner-2","winner-3","winner-4","winner-5","draw"]);
+  names.forEach(function(n){
+    if(!voiceAudio[n]){ var a = new Audio(VOICE_DIR + n + ".mp3"); a.preload = "auto"; voiceAudio[n] = a; }
+  });
+}
+function stopVoice(){
+  if(currentVoice){ try{ currentVoice.pause(); currentVoice.currentTime = 0; }catch(e){} currentVoice = null; }
+}
+function playVoice(name, fallbackText){
+  if(!voiceOn) return;
+  stopVoice();
+  try{ speechSynthesis.cancel(); }catch(e){}
+  var a = voiceAudio[name] || new Audio(VOICE_DIR + name + ".mp3");
+  voiceAudio[name] = a;
+  currentVoice = a;
+  var done = false;
+  function fallback(){ if(!done){ done = true; speak(fallbackText); } }
+  a.onerror = fallback;
+  try{
+    a.currentTime = 0;
+    var p = a.play();
+    if(p && p.catch) p.catch(fallback);
+  }catch(e){ fallback(); }
 }
 function speak(text){
   if(!voiceOn) return;
@@ -187,6 +220,7 @@ function speak(text){
 }
 
 function startGame(){
+  preloadVoice();
   players = [];
   for(var i=0;i<playerCount;i++) players.push({n:i+1, alive:true, down:false, lifted:false});
   round = 0; current = null; lastWords = [];
@@ -257,7 +291,7 @@ function startCountdown(){
       if(phase!=="countdown") return;
       setWord(s, false);
       setHint("");
-      speak(s);
+      playVoice("count-"+s, s);
     }, i*700);
   });
   later(function(){ if(phase==="countdown") nextRound(); }, steps.length*700);
@@ -278,7 +312,7 @@ function nextRound(){
   setWord(current.word, current.word.length>8);
   setHint("");
   setResult("");
-  speak(current.word + (current.flies ? " udd!" : ""));
+  playVoice(slugify(current.word), current.word + " udd!");
   var start = Date.now();
   setBar(100);
   barTimer = setInterval(function(){
@@ -319,8 +353,8 @@ function endGame(winner){
   document.getElementById("winTitle").textContent = "Winner!";
   document.getElementById("winWho").textContent = "Player " + winner.n;
   document.getElementById("winFun").textContent = WIN_LINES[Math.floor(Math.random()*WIN_LINES.length)];
-  speak("Player " + winner.n + " wins!");
   showView("win");
+  playVoice("winner-" + winner.n, "Player " + winner.n + " wins!");
 }
 function endDraw(){
   phase = "over";
@@ -328,6 +362,7 @@ function endDraw(){
   document.getElementById("winWho").textContent = "No winner";
   document.getElementById("winFun").textContent = "Koi nahi jeeta. Phir se khelo!";
   showView("win");
+  playVoice("draw", "Sab out! Koi nahi jeeta!");
 }
 /* keyboard: hold 1-5 as fingers (desktop) */
 document.addEventListener("keydown", function(e){
