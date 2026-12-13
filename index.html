@@ -276,7 +276,7 @@ function nextRound(){
   phase = "callout";
   setStatus("Round " + round + " · " + aliveCount() + " left");
   setWord(current.word, current.word.length>8);
-  setHint(current.flies ? "It flies — LIFT!" : "It does NOT fly — hold still!");
+  setHint("");
   setResult("");
   speak(current.word + (current.flies ? " udd!" : ""));
   var start = Date.now();
