@@ -35,6 +35,9 @@ h1 .u{color:var(--orange2)}
 .toggle .sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:.2s}
 .toggle.on .sw{background:var(--orange)}
 .toggle.on .sw::after{left:25px}
+.voicerow{display:flex;gap:0;margin-top:16px;border:2px solid var(--brown);border-radius:999px;overflow:hidden;background:#fff}
+.voicebtn{border:none;background:transparent;color:var(--brown);padding:10px 22px;font-size:15px;font-weight:800;cursor:pointer}
+.voicebtn.sel{background:var(--brown);color:#fff}
 .status{font-size:14px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:var(--brown2)}
 .callout{min-height:clamp(90px,22vw,150px);display:flex;align-items:center;justify-content:center;margin-top:18px}
 .callout .word{font-size:clamp(46px,14vw,92px);font-weight:900;line-height:1;letter-spacing:-1px}
@@ -97,6 +100,7 @@ h1 .u{color:var(--orange2)}
 <button class="countbtn" data-n="5" onclick="pickCount(5)">5</button>
 </div>
 <div class="toggle on" id="voiceToggle" onclick="toggleVoice()"><span class="sw"></span> Voice callouts</div>
+<div class="voicerow" id="voiceModeRow"><button class="voicebtn" id="voiceAiBtn" onclick="pickVoiceMode('ai')">AI voice</button><button class="voicebtn sel" id="voiceHumanBtn" onclick="pickVoiceMode('human')">Human voice</button></div>
 <p class="sub">Each player: one finger on one circle.<br>On a computer, hold keys 1–5 instead of fingers.</p>
 <button class="btn" onclick="startGame()">Start game</button>
 <button class="btn ghost" onclick="showView('home')">Back</button>
@@ -131,13 +135,14 @@ h1 .u{color:var(--orange2)}
 <button class="btn ghost" onclick="showView('home')">Home</button>
 </div>
 
+<script src="human-voice.js"></script>
 <script>
 var CALLOUTS = [
-["Chidiya",true],["Tota",true],["Kabutar",true],["Kauwa",true],["Ullu",true],
+["Chidiya",true],["Tota",true],["Maina",true],["Cheel",true],["Kabutar",true],["Kauwa",true],["Ullu",true],
 ["Titli",true],["Aeroplane",true],["Helicopter",true],["Patang",true],["Machhar",true],
 ["Makkhi",true],["Chamgadad",true],["Mor",true],["Superman",true],["Iron Man",true],
 ["Haathi",false],["Kutta",false],["Billi",false],["Bandar",false],["Sher",false],
-["Gaay",false],["Machhli",false],["Saamp",false],["Chooha",false],["Cycle",false],
+["Gaay",false],["Bhains",false],["Bakri",false],["Khargosh",false],["Machhli",false],["Saamp",false],["Chooha",false],["Cycle",false],
 ["Car",false],["Train",false],["Kursi",false],["Kitab",false],["Ped",false],
 ["Pahad",false],["Batman",false],["Ghar",false],["Baarish",false],["Suraj",false],
 ["Binod",false],["Uthana mat!",false]
@@ -151,6 +156,7 @@ var WIN_LINES = [
 var REACT_MS = 2000;
 var playerCount = 4;
 var voiceOn = true;
+var voiceMode = "human"; // human = ma'am clips (default), ai = original voice
 var players = [];
 var phase = "idle"; // waiting | countdown | callout | result | over
 var round = 0;
@@ -171,14 +177,26 @@ function pickCount(n){
   playerCount = n;
   document.querySelectorAll(".countbtn").forEach(function(b){ b.classList.toggle("sel", parseInt(b.dataset.n,10)===n); });
 }
+function pickVoiceMode(mode){
+  voiceMode = mode;
+  document.getElementById("voiceAiBtn").classList.toggle("sel", mode==="ai");
+  document.getElementById("voiceHumanBtn").classList.toggle("sel", mode==="human");
+  preloadVoice();
+  if(voiceOn) playVoice("chidiya", "Chidiya udd");
+}
 function toggleVoice(){
   voiceOn = !voiceOn;
   if(!voiceOn) stopVoice();
   document.getElementById("voiceToggle").classList.toggle("on", voiceOn);
 }
 
-/* Pre-generated natural Hindi female voice (neural TTS), same tone for every callout */
+/* AI voice: pre-generated Hindi female TTS. Human voice: ma'am clips for 9 words, AI fallback for the rest. */
 var VOICE_DIR = "sounds/voice/";
+var HUMAN_WORDS = {chidiya:1,tota:1,maina:1,bhains:1,kauwa:1,bakri:1,cheel:1,gaay:1,khargosh:1};
+var HUMAN_ONLY = {maina:1,bhains:1,bakri:1,cheel:1,khargosh:1}; // no AI clip exists for these
+function voiceSrc(name){
+  return (voiceMode==="human" && HUMAN_WORDS[name] && window.HUMAN_CLIPS) ? HUMAN_CLIPS[name] : VOICE_DIR + name + ".mp3";
+}
 var voiceAudio = {};
 var currentVoice = null;
 function slugify(w){ return w.toLowerCase().replace(/[^a-z]+/g,"-").replace(/^-|-$/g,""); }
@@ -186,7 +204,8 @@ function preloadVoice(){
   var names = CALLOUTS.map(function(c){ return slugify(c[0]); })
     .concat(["count-3","count-2","count-1","winner-1","winner-2","winner-3","winner-4","winner-5","draw"]);
   names.forEach(function(n){
-    if(!voiceAudio[n]){ var a = new Audio(VOICE_DIR + n + ".mp3"); a.preload = "auto"; voiceAudio[n] = a; }
+    if(HUMAN_WORDS[n] && window.HUMAN_CLIPS && !voiceAudio["human:"+n]){ var h = new Audio(HUMAN_CLIPS[n]); h.preload = "auto"; voiceAudio["human:"+n] = h; }
+    if(!HUMAN_ONLY[n] && !voiceAudio["ai:"+n]){ var a = new Audio(VOICE_DIR + n + ".mp3"); a.preload = "auto"; voiceAudio["ai:"+n] = a; }
   });
 }
 function stopVoice(){
@@ -196,8 +215,9 @@ function playVoice(name, fallbackText){
   if(!voiceOn) return;
   stopVoice();
   try{ speechSynthesis.cancel(); }catch(e){}
-  var a = voiceAudio[name] || new Audio(VOICE_DIR + name + ".mp3");
-  voiceAudio[name] = a;
+  var key = ((voiceMode==="human" && HUMAN_WORDS[name]) ? "human:" : "ai:") + name;
+  var a = voiceAudio[key] || new Audio(voiceSrc(name));
+  voiceAudio[key] = a;
   currentVoice = a;
   var done = false;
   function fallback(){ if(!done){ done = true; speak(fallbackText); } }
